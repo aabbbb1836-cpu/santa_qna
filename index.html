@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>🎅 산타 봉사단 실시간 Q&A</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+    body { font-family: 'Pretendard', sans-serif; background-color: #f8fafc; -webkit-tap-highlight-color: transparent; }
+    .badge-대기중 { background-color: #fee2e2; color: #dc2626; }
+    .badge-확인중 { background-color: #fef3c7; color: #d97706; }
+    .badge-답변완료 { background-color: #dcfce7; color: #16a34a; }
+  </style>
+</head>
+<body class="text-slate-800 pb-24">
+
+  <script>
+    // ================= [여기 한 줄만 수정하세요!] =================
+    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbytFbXYZhcFILed5nn5Vp5Zy1juN7b9aEqyStcHqYd79UeG_34Hb7ZsDWykPKB6px46Pg/exec";
+    const ONESIGNAL_APP_ID = "a515f87b-a0b0-49e4-a387-70674ccd8f81";
+    // ==============================================================
+
+    let allQuestions = [];
+    let currentFilter = "ALL";
+    let isAdmin = false;
+    let adminPassword = "";
+    let userPushId = "";
+
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    OneSignalDeferred.push(async function(OneSignal) {
+      await OneSignal.init({
+        appId: ONESIGNAL_APP_ID,
+        notifyButton: { enable: false }
+      });
+
+      if (OneSignal.User.PushSubscription.id) {
+        userPushId = OneSignal.User.PushSubscription.id;
+        updatePushBannerState(true);
+      }
+
+      OneSignal.User.PushSubscription.addEventListener("change", (event) => {
+        if (event.current.id) {
+          userPushId = event.current.id;
+          updatePushBannerState(true);
+        }
+      });
+    });
+
+    function updatePushBannerState(subscribed) {
+      const btn = document.getElementById("push-enable-btn");
+      if (!btn) return;
+      if (subscribed) {
+        btn.innerHTML = "🔔 답변 알림 켜짐 (정상 작동중)";
+        btn.className = "w-full py-2.5 px-4 rounded-xl bg-emerald-50 text-emerald-700 font-semibold text-sm border border-emerald-200 flex items-center justify-center gap-2";
+      }
+    }
+
+    async function requestPushPermission() {
+      const ua = navigator.userAgent.toLowerCase();
+      const isIOS = /iphone|ipad|ipod/.test(ua);
+      const isKakao = /kakaotalk/.test(ua);
+      const isStandalone = window.navigator.standalone === true;
+
+      if (isIOS && !isStandalone) {
+        alert("📱 아이폰(iOS) 알림 설정 안내:\n\n1. 우측 하단 [점 세개/공유] 버튼을 눌러 'Safari로 열기'를 선택하세요.\n2. 사파리 하단 [공유(네모+화살표)] → '홈 화면에 추가'를 누르세요.\n3. 홈 화면에 생긴 아이콘으로 접속해 알림을 켜시면 카톡처럼 팝업이 옵니다!");
+        return;
+      }
+
+      if (!isIOS && isKakao) {
+        alert("카톡 내 브라우저에서는 알림 권한이 제한될 수 있습니다.\n우측 하단 [⋮] → '다른 브라우저로 열기(Chrome/삼성인터넷)' 후 알림을 켜주세요!");
+      }
+
+      OneSignalDeferred.push(async function(OneSignal) {
+        await OneSignal.Slidedown.promptPush();
+        userPushId = OneSignal.User.PushSubscription.id || "";
+        if (userPushId) {
+          updatePushBannerState(true);
+          if (isAdmin) {
+            await OneSignal.User.addTag("role", "admin");
+            alert("관리자 기기로 등록되었습니다! 새 질문이 올라오면 즉시 알림이 옵니다.");
+          }
+        }
+      });
+    }
+  </script>
+
+  <header class="bg-red-600 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between">
+      <div class="flex items-center gap-2" onclick="location.href=location.pathname">
+        <span class="text-2xl">🎅</span>
+        <div>
+          <h1 class="font-bold text-lg leading-tight">산타 봉사단 Q&A</h1>
+          <p class="text-xs text-red-100">단톡방에 묻히지 않게 여기서 바로 물어보세요</p>
+        </div>
+      </div>
+      <button id="admin-toggle-btn" onclick="toggleAdminMode()" class="text-xs bg-red-700 hover:bg-red-800 px-3 py-1.5 rounded-lg font-medium transition">
+        담당자 모드
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-xl mx-auto px-4 pt-4 space-y-4">
+
+    <button id="push-enable-btn" onclick="requestPushPermission()" class="w-full py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold text-sm border border-amber-200 shadow-sm flex items-center justify-center gap-2 transition">
+      <span>🔕 내 질문 답변 알림 받기 (터치해서 켜기)</span>
+    </button>
+
+    <div id="admin-bar" class="hidden bg-slate-800 text-white p-3.5 rounded-xl flex items-center justify-between text-sm">
+      <div>
+        <span class="font-bold text-amber-400">👑 담당자 모드 활성화됨</span>
+        <p class="text-xs text-slate-300 mt-0.5">질문을 터치하면 자동으로 '확인중'으로 바뀝니다.</p>
+      </div>
+      <button onclick="registerAdminPush()" class="bg-amber-500 text-slate-900 font-bold px-3 py-1.5 rounded-lg text-xs">
+        새질문 알림받기
+      </button>
+    </div>
+
+    <section class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+      <h2 class="font-bold text-base mb-3 flex items-center gap-1.5">
+        <span>✍️</span> 새 질문 남기기
+      </h2>
+      <div class="grid grid-cols-2 gap-2 mb-2.5">
+        <select id="q-area" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium focus:outline-none focus:border-red-500">
+          <option value="도봉구">📍 도봉구 팀</option>
+          <option value="관악구">📍 관악구 팀</option>
+          <option value="공통/운영">📢 공통 / 운영</option>
+        </select>
+        <input type="text" id="q-name" placeholder="팀장 이름 (예: 홍길동)" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-red-500">
+      </div>
+      <textarea id="q-content" rows="3" placeholder="궁금한 내용을 편하게 적어주세요. (예: 선물 포장지 수령 장소가 어디인가요?)" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:border-red-500 mb-2.5"></textarea>
+      <button id="submit-btn" onclick="submitQuestion()" class="w-full bg-red-600 hover:bg-red-700 active:scale-[0.99] text-white font-bold py-3 rounded-xl shadow-sm transition">
+        질문 등록하기
+      </button>
+    </section>
+
+    <section class="space-y-2.5 pt-2">
+      <div class="flex gap-1.5 overflow-x-auto pb-1">
+        <button onclick="setFilter('ALL')" data-filter="ALL" class="filter-btn bg-slate-800 text-white px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap">전체</button>
+        <button onclick="setFilter('대기중')" data-filter="대기중" class="filter-btn bg-white text-slate-600 border border-slate-200 px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap">🔴 답변대기</button>
+        <button onclick="setFilter('확인중')" data-filter="확인중" class="filter-btn bg-white text-slate-600 border border-slate-200 px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap">🟡 확인중</button>
+        <button onclick="setFilter('답변완료')" data-filter="답변완료" class="filter-btn bg-white text-slate-600 border border-slate-200 px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap">🟢 답변완료</button>
+      </div>
+      <input type="text" id="search-input" oninput="renderQuestions()" placeholder="🔍 키워드로 질문 검색..." class="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-slate-400">
+    </section>
+
+    <div id="loading" class="text-center py-10 text-slate-400 text-sm">질문 목록을 불러오는 중...</div>
+    <section id="qna-list" class="space-y-3"></section>
+
+  </main>
+
+  <script>
+    window.addEventListener("DOMContentLoaded", () => {
+      const savedArea = localStorage.getItem("santa_area");
+      const savedName = localStorage.getItem("santa_name");
+      if (savedArea) document.getElementById("q-area").value = savedArea;
+      if (savedName) document.getElementById("q-name").value = savedName;
+
+      fetchQuestions();
+    });
+
+    async function fetchQuestions() {
+      try {
+        const res = await fetch(GAS_API_URL);
+        const json = await res.json();
+        if (json.status === "success") {
+          allQuestions = json.data;
+          document.getElementById("loading").classList.add("hidden");
+          renderQuestions();
+
+          const urlParams = new URLSearchParams(window.location.search);
+          const targetId = urlParams.get("id");
+          if (targetId) {
+            const el = document.getElementById("card-" + targetId);
+            if (el) {
+              el.scrollIntoView({ behavior: "smooth", block: "center" });
+              el.classList.add("ring-2", "ring-red-500");
+            }
+          }
+        }
+      } catch (e) {
+        document.getElementById("loading").innerText = "데이터를 불러오지 못했습니다. 새로고침 해주세요.";
+      }
+    }
+
+    async function submitQuestion() {
+      const area = document.getElementById("q-area").value;
+      const name = document.getElementById("q-name").value.trim();
+      const question = document.getElementById("q-content").value.trim();
+
+      if (!name) return alert("이름을 입력해주세요!");
+      if (!question) return alert("질문 내용을 입력해주세요!");
+
+      localStorage.setItem("santa_area", area);
+      localStorage.setItem("santa_name", name);
+
+      const btn = document.getElementById("submit-btn");
+      btn.disabled = true;
+      btn.innerText = "등록 중...";
+
+      try {
+        const res = await fetch(GAS_API_URL, {
+          method: "POST",
+          body: JSON.stringify({
+            action: "create",
+            area: area,
+            name: name,
+            question: question,
+            pushId: userPushId
+          })
+        });
+        const json = await res.json();
+        if (json.status === "success") {
+          document.getElementById("q-content").value = "";
+          await fetchQuestions();
+          if (!userPushId) {
+            alert("✅ 질문이 등록되었습니다!\n답변 완료 시 폰 알림을 받으시려면 상단의 '답변 알림 받기' 버튼을 눌러주세요.");
+          } else {
+            alert("✅ 질문이 등록되었습니다! 답변이 달리면 폰으로 즉시 알림을 보내드립니다.");
+          }
+        }
+      } catch (e) {
+        alert("등록 중 오류가 발생했습니다.");
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "질문 등록하기";
+      }
+    }
+
+    function setFilter(status) {
+      currentFilter = status;
+      document.querySelectorAll(".filter-btn").forEach(btn => {
+        if (btn.dataset.filter === status) {
+          btn.className = "filter-btn bg-slate-800 text-white px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap";
+        } else {
+          btn.className = "filter-btn bg-white text-slate-600 border border-slate-200 px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap";
+        }
+      });
+      renderQuestions();
+    }
+
+    function renderQuestions() {
+      const container = document.getElementById("qna-list");
+      const keyword = document.getElementById("search-input").value.toLowerCase();
+
+      const filtered = allQuestions.filter(item => {
+        const matchStatus = currentFilter === "ALL" || item.status === currentFilter;
+        const matchKeyword = item.question.toLowerCase().includes(keyword) || 
+                             item.name.toLowerCase().includes(keyword) || 
+                             (item.answer && item.answer.toLowerCase().includes(keyword));
+        return matchStatus && matchKeyword;
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="text-center py-10 text-slate-400 text-sm bg-white rounded-2xl border border-slate-200">해당하는 질문이 없습니다.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(item => {
+        const statusDot = item.status === "대기중" ? "🔴" : (item.status === "확인중" ? "🟡" : "🟢");
+        return `
+          <div id="card-${item.id}" onclick="handleCardClick('${item.id}', '${item.status}')" class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-3 transition">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-bold px-2.5 py-1 rounded-full badge-${item.status}">${statusDot} ${item.status}</span>
+                <span class="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">${item.area} · ${item.name}</span>
+              </div>
+              <span class="text-xs text-slate-400">${item.createdAt}</span>
+            </div>
+
+            <p class="text-sm font-medium text-slate-800 whitespace-pre-line leading-relaxed">${escapeHtml(item.question)}</p>
+
+            ${item.answer ? `
+              <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-bold text-red-600">🎅 담당자 답변</span>
+                  <span class="text-slate-400">${item.answeredAt}</span>
+                </div>
+                <p class="text-sm text-slate-700 whitespace-pre-line leading-relaxed">${escapeHtml(item.answer)}</p>
+              </div>
+            ` : ""}
+
+            ${isAdmin ? `
+              <div class="pt-2 border-t border-slate-100 space-y-2" onclick="event.stopPropagation()">
+                <textarea id="ans-input-${item.id}" rows="2" placeholder="답변 내용을 입력하세요..." class="w-full bg-amber-50/50 border border-amber-200 rounded-xl p-2.5 text-sm focus:outline-none focus:border-amber-500">${item.answer || ""}</textarea>
+                <div class="flex gap-2">
+                  <button onclick="submitAnswer('${item.id}')" class="flex-1 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2.5 rounded-xl">
+                    ${item.answer ? "답변 수정 및 재알림" : "답변 완료 및 질문자 알림 발송"}
+                  </button>
+                  <button onclick="copyShareText('${item.id}', '${escapeHtml(item.name)}')" class="bg-amber-400 text-slate-900 text-xs font-bold px-3 py-2.5 rounded-xl">
+                    카톡복사
+                  </button>
+                </div>
+              </div>
+            ` : `
+              <div class="flex justify-end">
+                <button onclick="event.stopPropagation(); copyShareText('${item.id}', '${escapeHtml(item.name)}')" class="text-xs text-slate-400 hover:text-slate-600 flex items-center gap-1">
+                  🔗 질문 링크 복사
+                </button>
+              </div>
+            `}
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function toggleAdminMode() {
+      if (isAdmin) {
+        isAdmin = false;
+        adminPassword = "";
+        document.getElementById("admin-bar").classList.add("hidden");
+        document.getElementById("admin-toggle-btn").innerText = "담당자 모드";
+        renderQuestions();
+        return;
+      }
+
+      const pw = prompt("담당자 비밀번호를 입력하세요:");
+      if (!pw) return;
+
+      const res = await fetch(GAS_API_URL, {
+        method: "POST",
+        body: JSON.stringify({ action: "verifyAdmin", password: pw })
+      });
+      const json = await res.json();
+
+      if (json.status === "success") {
+        isAdmin = true;
+        adminPassword = pw;
+        document.getElementById("admin-bar").classList.remove("hidden");
+        document.getElementById("admin-toggle-btn").innerText = "일반 모드";
+        renderQuestions();
+      } else {
+        alert("비밀번호가 틀렸습니다.");
+      }
+    }
+
+    async function registerAdminPush() {
+      await requestPushPermission();
+      OneSignalDeferred.push(async function(OneSignal) {
+        await OneSignal.User.addTag("role", "admin");
+        alert("이 기기가 담당자(관리자) 알림 수신 기기로 등록되었습니다!");
+      });
+    }
+
+    async function handleCardClick(id, currentStatus) {
+      if (!isAdmin || currentStatus !== "대기중") return;
+
+      const target = allQuestions.find(q => q.id === id);
+      if (target) target.status = "확인중";
+      renderQuestions();
+
+      await fetch(GAS_API_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "markChecking",
+          id: id,
+          password: adminPassword
+        })
+      });
+    }
+
+    async function submitAnswer(id) {
+      const answerText = document.getElementById("ans-input-" + id).value.trim();
+      if (!answerText) return alert("답변 내용을 입력해주세요.");
+
+      const res = await fetch(GAS_API_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "answer",
+          id: id,
+          answer: answerText,
+          password: adminPassword
+        })
+      });
+      const json = await res.json();
+      if (json.status === "success") {
+        alert("✅ 답변이 등록되었으며 질문자에게 푸시 알림이 발송되었습니다!");
+        fetchQuestions();
+      } else {
+        alert("오류: " + json.message);
+      }
+    }
+
+    function copyShareText(id, name) {
+      const shareUrl = `${location.origin}${location.pathname}?id=${id}`;
+      const text = `[산타 Q&A] ${name} 팀장님 질문에 대한 답변입니다 👇\n${shareUrl}`;
+      navigator.clipboard.writeText(text).then(() => {
+        alert("📋 카톡에 붙여넣기 할 수 있도록 링크가 복사되었습니다!");
+      });
+    }
+
+    function escapeHtml(str) {
+      if (!str) return "";
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+  </script>
+</body>
+</html>
