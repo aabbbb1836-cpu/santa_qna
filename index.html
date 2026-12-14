@@ -103,9 +103,15 @@
 
   <main class="max-w-xl mx-auto px-4 pt-4 space-y-4">
 
-    <button id="push-enable-btn" onclick="requestPushPermission()" class="w-full py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold text-sm border border-amber-200 shadow-sm flex items-center justify-center gap-2 transition">
-      <span>🔕 내 질문 답변 알림 받기 (터치해서 켜기)</span>
-    </button>
+    <div class="space-y-2">
+      <button id="push-enable-btn" onclick="requestPushPermission()" class="w-full py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold text-sm border border-amber-200 shadow-sm flex items-center justify-center gap-2 transition">
+        <span>🔕 내 질문 답변 알림 받기 (터치해서 켜기)</span>
+      </button>
+
+      <div class="w-full py-2.5 px-4 rounded-xl bg-slate-100 text-slate-600 font-semibold text-sm border border-slate-200 shadow-sm flex items-center justify-center gap-1.5">
+        <span>🛠️ 시스템 수정, 보안 요청: 2팀 팀장산타 동건</span>
+      </div>
+    </div>
 
     <section class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
       <h2 class="font-bold text-base mb-3 flex items-center gap-1.5">
@@ -137,12 +143,6 @@
 
     <div id="loading" class="text-center py-10 text-slate-400 text-sm">질문 목록을 불러오는 중...</div>
     <section id="qna-list" class="space-y-3"></section>
-
-    <footer class="pt-6 pb-2 text-center">
-      <span class="inline-block bg-slate-100 text-slate-500 text-xs font-medium px-3.5 py-1.5 rounded-full border border-slate-200">
-        개선, 수정 요청 : 2팀 팀장산타 동건
-      </span>
-    </footer>
 
   </main>
 
